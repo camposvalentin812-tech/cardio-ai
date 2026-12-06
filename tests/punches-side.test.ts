@@ -18,8 +18,8 @@ const ease = (u: number) => Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(
 function run(opts: { flip: boolean; overlap: number; farNoise: number; collapse?: boolean; farShoulderDrop?: number }) {
   const rig = createRig();
   const rand = (() => { let x = 7; return () => ((x = (x * 16807) % 2147483647) / 2147483647); })();
-  const farIdx = opts.flip ? [LM.shoulderL, LM.elbowL, LM.wristL] : [LM.shoulderR, LM.elbowR, LM.wristR];
-  const nearIdx = opts.flip ? [LM.shoulderR, LM.elbowR, LM.wristR] : [LM.shoulderL, LM.elbowL, LM.wristL];
+  const farIdx: number[] = opts.flip ? [LM.shoulderL, LM.elbowL, LM.wristL] : [LM.shoulderR, LM.elbowR, LM.wristR];
+  const nearIdx: number[] = opts.flip ? [LM.shoulderR, LM.elbowR, LM.wristR] : [LM.shoulderL, LM.elbowL, LM.wristL];
   const frame = (p: Pose, t: number): Body => {
     applyPose(rig, p);
     let b = projectRig(rig, { view: 'side', noise: 1.2, rng: rand });
