@@ -59,19 +59,45 @@ export class RiseReturnEngine implements Engine {
   private peak = 0;
   private reachedUp = false;
   private tUp = 0;
+  private shown = 0;
   private lastSide: 'L' | 'R' | 'v' | null = null;
+  private base: Record<string, number> = { L: 0, R: 0, v: 0 };
+  private prevRaw: Record<string, number> = {};
+  private stillFrames: Record<string, number> = {};
   private bag = new IssueBag();
   constructor(private c: RiseReturnCfg) {}
 
-  reset() { this.state = 'rest'; this.bag.clear(); this.reachedUp = false; this.peak = 0; }
+  /** Tolerancia para considerar alcanzado el objetivo (ruido de la cámara). */
+  static PEAK_TOL = 0.93;
+  /** Nivel de regreso: no hace falta volver exactamente a la posición calibrada. */
+  private get returnLevel() { return Math.max(this.c.rest, this.c.up * 0.4); }
+
+  reset() { this.state = 'rest'; this.bag.clear(); this.reachedUp = false; this.peak = 0; this.shown = 0; }
 
   update(inp: EngineInput, t: number): EngineOutput {
     const c = this.c;
-    const sig = (ch: 'L' | 'R' | 'v') => (ch === 'v' ? inp.v : inp[ch]) ?? 0;
+    const raw = (ch: 'L' | 'R' | 'v') => (ch === 'v' ? inp.v : inp[ch]) ?? 0;
+    // señal relativa a la línea de base (auto-cero lento en reposo: compensa pequeños
+    // cambios de postura o de posición respecto de la calibración)
+    const sig = (ch: 'L' | 'R' | 'v') => raw(ch) - this.base[ch];
+    const upEff = c.up * RiseReturnEngine.PEAK_TOL;
     let event: RepEvent | undefined;
 
+    // solo se reajusta cuando la persona está quieta en reposo (≈0,5 s estable),
+    // nunca durante una serie continua de repeticiones
+    for (const ch of c.channels) {
+      const r = raw(ch);
+      const still = Math.abs(r - (this.prevRaw[ch] ?? r)) < c.up * 0.03 && r - this.base[ch] < c.start;
+      this.stillFrames[ch] = still && this.state !== 'rising' && this.state !== 'returning' ? (this.stillFrames[ch] ?? 0) + 1 : 0;
+      this.prevRaw[ch] = r;
+      if (this.stillFrames[ch] > 15) {
+        const lim = c.up * 0.35;
+        this.base[ch] = Math.max(-lim, Math.min(lim, this.base[ch] + (r - this.base[ch]) * 0.05));
+      }
+    }
+
     if (this.state === 'waitRest') {
-      if (c.channels.every((ch) => sig(ch) < c.rest)) this.state = 'rest';
+      if (c.channels.every((ch) => sig(ch) < this.returnLevel)) this.state = 'rest';
       return { progress: 0, phase: 'reposo' };
     }
 
@@ -84,6 +110,7 @@ export class RiseReturnEngine implements Engine {
         this.tStart = t;
         this.peak = sig(best);
         this.reachedUp = false;
+        this.shown = 0;
         this.bag.clear();
       } else {
         return { progress: 0, phase: 'reposo' };
@@ -99,31 +126,35 @@ export class RiseReturnEngine implements Engine {
     }
 
     if (t - this.tStart > c.maxRepMs) {
-      // demasiado tiempo en una repetición: se descarta sin contar
       this.state = 'waitRest';
       return { progress: 0, phase: 'reposo', event: { valid: false, reasons: ['timeout'], durationMs: t - this.tStart, side: this.sideOf() } };
     }
 
+    // la barra solo avanza dentro de una repetición (no retrocede por el temblor de los puntos)
+    const show = (p: number) => { this.shown = Math.max(this.shown, p); return this.shown; };
+
     if (this.state === 'rising') {
-      if (v >= c.up && !this.reachedUp) { this.reachedUp = true; this.tUp = t; }
+      if (v >= upEff && !this.reachedUp) { this.reachedUp = true; this.tUp = t; }
       const holdOk = !c.minPeakHoldMs || t - this.tUp >= c.minPeakHoldMs;
-      if (this.reachedUp && holdOk && v < c.up * 0.85) this.state = 'returning';
-      else if (!this.reachedUp && v < c.rest) {
-        // intento abortado
+      if (this.reachedUp && holdOk && v < this.peak - (this.peak - this.returnLevel) * 0.15) this.state = 'returning';
+      else if (!this.reachedUp && (v < c.rest || (this.peak - v > c.up * 0.3 && v < c.start))) {
         const frac = c.incompleteFrac ?? 0.6;
         if (this.peak >= c.up * frac) {
           event = { valid: false, reasons: ['amplitude', ...this.bag.list()], durationMs: t - this.tStart, side: this.sideOf() };
         }
         this.state = 'rest';
+        this.shown = 0;
         return { progress: 0, phase: 'reposo', event };
       }
-      const pr = this.reachedUp ? 0.6 : 0.6 * clamp01((v - c.rest) / (c.up - c.rest));
-      return { progress: pr, phase: this.reachedUp ? 'pico' : 'subida', activeSide: this.sideOf() };
+      if (this.state === 'rising') {
+        const pr = this.reachedUp ? 0.7 : 0.7 * clamp01((v - c.rest) / (upEff - c.rest));
+        return { progress: this.reachedUp ? show(0.7) : pr, phase: this.reachedUp ? 'pico' : 'subida', activeSide: this.sideOf() };
+      }
     }
 
     // returning
-    if (v >= c.up) { this.state = 'rising'; return { progress: 0.6, phase: 'pico', activeSide: this.sideOf() }; }
-    if (v <= c.rest) {
+    if (v >= Math.max(upEff, this.peak)) { this.state = 'rising'; return { progress: show(0.7), phase: 'pico', activeSide: this.sideOf() }; }
+    if (v <= this.returnLevel) {
       const dur = t - this.tStart;
       const reasons = this.bag.list();
       if (dur < c.minRepMs) reasons.push('tooFast');
@@ -131,10 +162,11 @@ export class RiseReturnEngine implements Engine {
       event = { valid: reasons.length === 0, reasons, durationMs: dur, side: this.sideOf() };
       this.lastSide = this.active;
       this.state = 'rest';
+      this.shown = 0;
       return { progress: 1, phase: 'completa', event };
     }
-    const pr = 0.6 + 0.4 * clamp01((c.up - v) / (c.up - c.rest));
-    return { progress: pr, phase: 'regreso', activeSide: this.sideOf() };
+    const top = Math.max(upEff, Math.min(this.peak, c.up * 1.5));
+    return { progress: show(0.7 + 0.3 * clamp01((top - v) / (top - this.returnLevel))), phase: 'regreso', activeSide: this.sideOf() };
   }
 
   private sideOf() { return this.active === 'v' ? undefined : this.active; }
@@ -229,11 +261,11 @@ export class TwoPhaseEngine implements Engine {
       else return { progress: 0.4 * clamp01(Math.abs(d) / c.T), phase: 'reposo' };
     }
     if (this.stage === 1) {
-      if (this.first * d <= -c.T) this.stage = 2;
+      if (this.first * d <= -c.T * 0.93) this.stage = 2;
       else return { progress: 0.4 + 0.4 * clamp01((c.T - this.first * d) / (2 * c.T)), phase: 'fase 1' };
     }
     // stage 2: volver a neutro
-    if (Math.abs(d) <= c.rest || this.first * d > 0) {
+    if (Math.abs(d) <= Math.max(c.rest, c.T * 0.4) || this.first * d > 0) {
       const dur = t - this.tStart;
       const reasons = this.bag.list();
       if (dur < c.minRepMs) reasons.push('tooFast');
@@ -241,7 +273,7 @@ export class TwoPhaseEngine implements Engine {
       if (this.stage === 1) { this.first = d > 0 ? 1 : -1; this.tStart = t; this.bag.clear(); }
       return { progress: 1, phase: 'completa', event: { valid: reasons.length === 0, reasons, durationMs: dur } };
     }
-    return { progress: 0.8 + 0.2 * clamp01((c.T - Math.abs(d)) / (c.T - c.rest)), phase: 'fase 2' };
+    return { progress: 0.8 + 0.2 * clamp01((c.T - Math.abs(d)) / (c.T - Math.max(c.rest, c.T * 0.4))), phase: 'fase 2' };
   }
 }
 
