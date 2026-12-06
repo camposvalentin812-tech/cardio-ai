@@ -342,9 +342,14 @@ export class CircleEngine implements Engine {
   }
 }
 
-/** Combina varios motores (p. ej. un círculo por cada tobillo). */
+/**
+ * Combina varios motores (p. ej. uno por brazo o por tobillo).
+ * dedupeMs: si dos motores detectan una repetición casi al mismo tiempo
+ * (p. ej. MediaPipe superpuso ambos brazos en la vista lateral) se cuenta una sola.
+ */
 export class MultiEngine implements Engine {
-  constructor(private engines: Engine[]) {}
+  private lastEventT = -Infinity;
+  constructor(private engines: Engine[], private dedupeMs = 0) {}
   reset() { this.engines.forEach((e) => e.reset()); }
   update(inp: EngineInput, t: number): EngineOutput {
     let best: EngineOutput = { progress: 0, phase: 'reposo' };
@@ -352,6 +357,10 @@ export class MultiEngine implements Engine {
       const o = e.update(inp, t);
       if (o.event && !best.event) best = o;
       else if (!best.event && o.progress > best.progress) best = o;
+    }
+    if (best.event && this.dedupeMs > 0) {
+      if (t - this.lastEventT < this.dedupeMs) return { progress: 1, phase: 'completa' };
+      this.lastEventT = t;
     }
     return best;
   }

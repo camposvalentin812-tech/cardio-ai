@@ -352,14 +352,24 @@ export const RECOGNIZERS: Record<string, RecognizerDef> = {
 
   'golpes-aire': {
     needs: ['arms'],
-    engine: rr(0.62, 0.25, 0.12, { otherMax: 0.45, minRepMs: 200 }),
+    // De frente se ven ambos brazos: se exige alternar. De costado el brazo lejano queda
+    // parcialmente tapado, así que cada brazo se cuenta con su propio motor.
+    engine: (k, view) => view === 'side'
+      ? new MultiEngine([
+        new RiseReturnEngine({ channels: ['L'], up: 0.62 * k, start: 0.25 * Math.min(1, k), rest: 0.12, minRepMs: 200, maxRepMs: 5000 }),
+        new RiseReturnEngine({ channels: ['R'], up: 0.62 * k, start: 0.25 * Math.min(1, k), rest: 0.12, minRepMs: 200, maxRepMs: 5000 }),
+      ], 250)
+      : rr(0.62, 0.25, 0.12, { otherMax: 0.45, minRepMs: 200 })(k),
     analyze: (c) => {
       const issues = common(c, 'seated', { shrug: true, leanBack: 15 });
-      const f = (s: S2) => (forward(c, c.b, I('wrist', s), c.b[I('shoulder', s)]) - forward(c, c.cal.rest, I('wrist', s), c.cal.rest[I('shoulder', s)])) / 0.4;
+      // de costado los hombros se superponen: se usa el punto medio, más estable que el hombro tapado
+      const ref = (b: Body, s: S2) => (c.view === 'side' ? mid(b[LM.shoulderL], b[LM.shoulderR]) : b[I('shoulder', s)]);
+      const f = (s: S2) => (forward(c, c.b, I('wrist', s), ref(c.b, s)) - forward(c, c.cal.rest, I('wrist', s), ref(c.cal.rest, s))) / 0.4;
       const L = f('L'), R = f('R');
       for (const s of SIDES) {
         const sig = s === 'L' ? L : R;
-        if (sig > 0.5 && Math.abs(wristElev(c, c.b, s)) > 0.45) issues.push({ key: 'height', severity: 'invalid' });
+        const h = (ref(c.b, s).y - c.b[I('wrist', s)].y) / c.cal.arm;
+        if (sig > 0.5 && Math.abs(h) > 0.45) issues.push({ key: 'height', severity: 'invalid' });
       }
       return { L, R, issues, angles: armAngles(c.b) };
     },
