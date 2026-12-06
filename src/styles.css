@@ -219,3 +219,5 @@ td.good { color: var(--good); font-weight: 700; } td.warn { color: var(--warn); 
   .rep-count { font-size: 3rem; }
   .brand span { display: none; }
 }
+
+.big-num { font-size: 2.4rem; font-weight: 800; margin: 0; color: var(--good); line-height: 1.1; }

@@ -5,6 +5,7 @@ Aplicación web (React + TypeScript + Vite) para hacer ejercicios cardiovascular
 - **Instructor virtual 3D** (Three.js): personaje humano articulado sobre un esqueleto digital, con una animación propia para cada uno de los 20 ejercicios, vista de frente/costado/360°, reproducir/pausar/repetir, velocidad, subtítulos, narración por voz, versión suave y variante sentada.
 - **Visión por computadora** (MediaPipe Pose Landmarker): 33 puntos corporales, varias personas a la vez con identificador estable, selección de la persona que entrena, esqueleto y ángulos articulares, vista frontal o lateral, calibración inicial por persona.
 - **Reconocimiento específico por ejercicio**: señal propia, máquina de estados (reposo → subida → pico → regreso), umbrales adaptados a la calibración, reglas que invalidan repeticiones, filtrado de movimientos ajenos y pausa automática cuando la detección no es confiable.
+- **Sesión diaria de 10 repeticiones correctas** por ejercicio, con finalización automática (se puede terminar antes).
 - **Barra vertical de progreso** de cada repetición, con porcentaje.
 - **Profesor digital con voz** (Web Speech API): cuenta cada repetición, corrige la técnica con mensajes específicos, felicita y evita mensajes repetidos o superpuestos.
 - **Historial y estadísticas** (guardados en el dispositivo, exportables a CSV/JSON). No se estiman calorías.

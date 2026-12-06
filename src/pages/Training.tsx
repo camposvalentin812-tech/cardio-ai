@@ -15,6 +15,8 @@ import type { SessionRecord, View } from '../types';
 type Phase = 'setup' | 'calibrating' | 'running' | 'finished';
 
 const CAL_FRAMES = 50;
+/** Sesión diaria: 10 repeticiones correctas por ejercicio. */
+export const REPS_PER_SESSION = 10;
 
 export default function Training({ id }: { id: string }) {
   const ex = getExercise(id);
@@ -22,7 +24,7 @@ export default function Training({ id }: { id: string }) {
   const health = useStore(() => store.health());
   const [phase, setPhase] = useState<Phase>('setup');
   const [view, setView] = useState<View>(ex?.recommendedView ?? 'front');
-  const [target, setTarget] = useState<number | ''>('');
+  const target = REPS_PER_SESSION;
   const [soft, setSoft] = useState(false);
   const [source, setSource] = useState<'camera' | 'sim'>('camera');
   const [consent, setConsent] = useState(false);
@@ -88,7 +90,7 @@ export default function Training({ id }: { id: string }) {
       id: crypto.randomUUID?.() ?? String(Date.now()),
       exerciseId: ex.id, exerciseName: ex.name, date: new Date().toISOString(), view, activeSeconds: activeSec,
       totalAttempts: c.correct + c.incorrect, correctReps: c.correct, incorrectReps: c.incorrect,
-      targetReps: target === '' ? null : target, errors: Object.fromEntries(Object.entries(coach.errors).filter(([, n]) => n > 0)),
+      targetReps: target, errors: Object.fromEntries(Object.entries(coach.errors).filter(([, n]) => n > 0)),
       observations: coach.observations(c.correct, c.incorrect, activeSec), softMode: soft, completed, simulated: source === 'sim',
     };
     if (source === 'camera' || rec.totalAttempts > 0) store.addSession(rec);
@@ -125,7 +127,7 @@ export default function Training({ id }: { id: string }) {
           counter.setCalibration(cal);
           setPhase('running');
           setSimMoving(true);
-          coachRef.current?.start();
+          coachRef.current?.start(target);
         } else {
           setCalMsg(reason ?? 'No se pudo calibrar.');
           voice.say(reason ?? 'No se pudo calibrar', 2, 'calfail', 5000);
@@ -141,7 +143,8 @@ export default function Training({ id }: { id: string }) {
     if (fr.status === 'ok' && lastTickRef.current !== null) activeMsRef.current += Math.min(200, now - lastTickRef.current);
     lastTickRef.current = now;
     coachRef.current?.update(fr, now);
-    if (fr.event?.valid && target !== '' && fr.correct >= target) setTimeout(() => finish(true), 600);
+    if (fr.event?.valid && fr.correct >= target) { pausedRef.current = true; setTimeout(() => finish(true), 600); }
+    else if (fr.event?.valid && fr.correct === target - 1) voice.say('¡Última!', 1, 'last', 0);
     if (now - lastUiRef.current > 66 || fr.event) {
       lastUiRef.current = now;
       setUi({ frame: fr, people: f.tracks.length });
@@ -189,9 +192,9 @@ export default function Training({ id }: { id: string }) {
               {ex.detectionNotes && <p className="muted small">{ex.detectionNotes}</p>}
             </div>
             <div>
-              <h4>Objetivo (opcional)</h4>
-              <input type="number" min={1} max={50} placeholder="Libre" value={target} onChange={(e) => setTarget(e.target.value === '' ? '' : Math.max(1, Math.min(50, Number(e.target.value))))} />
-              <p className="muted small">Elegí una cantidad cómoda. La app no fija metas ni intensidades.</p>
+              <h4>Repeticiones</h4>
+              <p className="big-num">{target}</p>
+              <p className="muted small">Sesión diaria de {target} repeticiones correctas. Podés finalizar antes si lo necesitás.</p>
             </div>
             <div>
               <h4>Versión</h4>
@@ -256,7 +259,7 @@ export default function Training({ id }: { id: string }) {
 
           <aside className="train-side">
             <div className="rep-box">
-              <div className="rep-count">{fr?.correct ?? result?.correctReps ?? 0}{target !== '' && <small>/{target}</small>}</div>
+              <div className="rep-count">{fr?.correct ?? result?.correctReps ?? 0}<small>/{target}</small></div>
               <div className="rep-label">repeticiones correctas</div>
               <div className="rep-sub">Incorrectas detectadas: {fr?.incorrect ?? result?.incorrectReps ?? 0}</div>
             </div>

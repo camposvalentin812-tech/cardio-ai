@@ -35,7 +35,7 @@ export class DigitalCoach {
     this.onMessage(m);
   }
 
-  start() { this.emit('¡Comenzamos! Hacé el movimiento a tu ritmo.', 'info', { priority: 3, key: 'start', spoken: '¡Comenzamos!' }); }
+  start(reps = 10) { this.emit(`¡Comenzamos! Son ${reps} repeticiones, a tu ritmo.`, 'info', { priority: 3, key: 'start', spoken: `¡Comenzamos! Son ${reps} repeticiones.` }); }
 
   finish(correct: number) {
     this.emit(`Actividad finalizada: ${correct} repeticiones correctas. ¡Buen trabajo!`, 'good', { priority: 3, key: 'end', spoken: `Actividad finalizada. ${correct} repeticiones correctas. ¡Buen trabajo!` });
